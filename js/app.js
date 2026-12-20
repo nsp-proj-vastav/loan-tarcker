@@ -6,6 +6,13 @@
 
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var IST_TIME_ZONE = "Asia/Kolkata";
+  var BASELINE = window.LOANS_BASELINE || {
+    date: "2026-12-19",
+    label: "19 December 2026",
+    sourceFile: "Spreadsheet/Company_Loan_EMI_Data.xlsx",
+    sheet: "EMI FINAL "
+  };
+  var BASELINE_ISO = BASELINE.date || "2026-12-19";
 
   var inr0 = new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -59,32 +66,42 @@
         /* fall through to the device's local date */
       }
     }
+    /*
+     * Fallback that does not depend on the device timezone: shift the UTC
+     * instant by +05:30 and read the UTC calendar parts (IST has no DST).
+     */
     var now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var ist = new Date(now.getTime() + 330 * 60000);
+    return new Date(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
   }
 
-  /* ---------- Dynamic next EMI dates (recurring due day) ---------- */
+  /* ---------- Baseline → live EMI position ---------- */
 
   /**
-   * Loans that carry only a recurring due day (emiDay) get their next upcoming
-   * date from today's IST date. Explicit nextEmiDate / firstEmiDate / schedules
-   * are passed through untouched. Runs on every render, so when the nearest
-   * upcoming date changes the Home featured group updates automatically.
+   * Projects every loan from its immutable 19 Dec 2026 baseline to the live
+   * IST date, then gives it the next upcoming due date. Explicit schedules /
+   * dates are passed through untouched, preserving the engine's existing
+   * override behaviour. Runs on every render, so paid counts, balances, the
+   * featured group and every total move forward automatically.
    */
-  function withResolvedNextDates(rawLoans, today) {
+  function withLivePosition(rawLoans, today) {
+    var todayISO = E.toISODate(today);
     return rawLoans.map(function (loan) {
       if (!loan || typeof loan !== "object") return loan;
+
       var hasSchedule = Array.isArray(loan.remainingSchedule) && loan.remainingSchedule.length > 0;
       if (hasSchedule || loan.nextEmiDate || loan.firstEmiDate || loan.startDate) return loan;
-      var day = typeof loan.emiDay === "number" ? loan.emiDay : parseInt(loan.emiDay, 10);
-      var next = E.nextOccurrenceISO(day, today);
-      if (!next) return loan;
-      var copy = {};
-      Object.keys(loan).forEach(function (key) {
-        copy[key] = loan[key];
-      });
-      copy.nextEmiDate = next;
-      return copy;
+
+      var projected = E.applyEmiProgression(loan, BASELINE_ISO, todayISO);
+      var day = typeof projected.emiDay === "number" ? projected.emiDay : parseInt(projected.emiDay, 10);
+      var total = Number(projected.totalEmis);
+      var paid = Number(projected.paidEmis);
+
+      if (isFinite(total) && isFinite(paid) && paid < total) {
+        var next = E.nextOccurrenceISO(day, today);
+        if (next) projected.nextEmiDate = next;
+      }
+      return projected;
     });
   }
 
@@ -114,6 +131,30 @@
     if (len > xlongAt) return " is-xlong";
     if (len > longAt) return " is-long";
     return "";
+  }
+
+  function ordinal(value) {
+    var n = Number(value);
+    if (!isFinite(n) || Math.floor(n) !== n || n < 1) return "";
+    var rem100 = n % 100;
+    if (rem100 >= 11 && rem100 <= 13) return n + "th";
+    var rem10 = n % 10;
+    if (rem10 === 1) return n + "st";
+    if (rem10 === 2) return n + "nd";
+    if (rem10 === 3) return n + "rd";
+    return n + "th";
+  }
+
+  /** Recurring due text for the Total breakdown, sourced from the sheet's Remarks day. */
+  function recurringDueText(loan) {
+    var day = Number(loan.emiDay);
+    if (!isFinite(day) || Math.floor(day) !== day || day < 1) return "";
+    return "EMI Due: Every " + ordinal(day) + " of the month";
+  }
+
+  function numberText(value) {
+    if (typeof value !== "number" || !isFinite(value)) return "—";
+    return value.toLocaleString("en-IN");
   }
 
   function escapeHtml(value) {
@@ -201,13 +242,18 @@
     );
   }
 
-  function renderHomeEmpty(rawCount) {
+  function renderHomeEmpty(rawCount, completedCount) {
     var el = $("empty-state");
     if (rawCount === 0) {
       el.innerHTML =
         '<div class="empty-icon" aria-hidden="true">₹</div>' +
         "<h3>No loan data loaded yet</h3>" +
-        "<p>Share or paste the company loan datasheet and the loans will be added to <code>js/loans-data.js</code>. Cards, next due dates and totals are calculated automatically.</p>";
+        "<p>The bundled company loan spreadsheet could not be loaded. Cards, next due dates and totals are calculated automatically once it is available.</p>";
+    } else if (completedCount === rawCount) {
+      el.innerHTML =
+        '<div class="empty-icon" aria-hidden="true">₹</div>' +
+        "<h3>All EMIs are fully paid</h3>" +
+        "<p>Every loan has reached the end of its tenure. Open Total to see the complete paid summary and loan breakdown.</p>";
     } else {
       el.innerHTML =
         '<div class="empty-icon" aria-hidden="true">₹</div>' +
@@ -223,6 +269,7 @@
     var isCompleted = loan.status === "completed";
     var paidPct = loan.totalEmiAmount > 0 ? (loan.paidEmiAmount / loan.totalEmiAmount) * 100 : 0;
     paidPct = Math.max(0, Math.min(100, paidPct));
+    var dueText = recurringDueText(loan);
 
     return (
       '<article class="breakdown-card">' +
@@ -230,6 +277,12 @@
       '<div class="breakdown-title">' +
       '<div class="bank">' + escapeHtml(loan.bank || "Lender not specified") + "</div>" +
       '<div class="loan-name">' + escapeHtml(loan.loanName || "Loan name not specified") + "</div>" +
+      (dueText
+        ? '<div class="breakdown-due">' +
+          '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
+          "<span>" + escapeHtml(dueText) + "</span>" +
+          "</div>"
+        : "") +
       "</div>" +
       '<span class="status-tag ' + (isCompleted ? "is-completed" : "is-active") + '">' + (isCompleted ? "Paid off" : "Active") + "</span>" +
       "</div>" +
@@ -294,8 +347,158 @@
     items.push('<div class="overview-item"><span>Next EMI due</span><strong>' + escapeHtml(totals.nextDueDate ? formatDate(totals.nextDueDate) : "—") + "</strong></div>");
     $("overview-strip").innerHTML = items.join('<span class="overview-divider" aria-hidden="true"></span>');
 
+    var note = $("total-note");
+    if (note) {
+      note.textContent =
+        "Date-based projection from the " +
+        BASELINE.label +
+        " baseline · not bank-verified";
+    }
+
     $("breakdown-count").textContent = validLoans.length === 1 ? "1 loan" : validLoans.length + " loans";
     $("breakdown-list").innerHTML = validLoans.map(breakdownCardHtml).join("");
+  }
+
+  /* ---------- About page + in-app spreadsheet viewer ---------- */
+
+  function showAboutPage() {
+    var about = $("about-page");
+    var sheet = $("sheet-page");
+    if (about) about.hidden = false;
+    if (sheet) sheet.hidden = true;
+  }
+
+  function showSheetPage() {
+    var about = $("about-page");
+    var sheet = $("sheet-page");
+    if (about) about.hidden = true;
+    if (sheet) sheet.hidden = false;
+    var scroller = $("sheet-scroll");
+    if (scroller) scroller.scrollLeft = 0;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }
+
+  /**
+   * Builds the spreadsheet table from the same window.LOANS_DATA used by Home
+   * and Total. Values are shown as they appear in the workbook (no records
+   * merged, no numbers altered); the table scrolls horizontally inside its box.
+   */
+  function renderSpreadsheet() {
+    var table = $("sheet-table");
+    if (!table) return;
+
+    var rawData = Array.isArray(window.LOANS_DATA) ? window.LOANS_DATA.slice() : [];
+    rawData.sort(function (a, b) {
+      return (Number(a.sno) || 0) - (Number(b.sno) || 0);
+    });
+
+    var sheetName = String(BASELINE.sheet || "EMI FINAL").trim();
+    var sumLoanAmount = 0;
+    var sumTotal = 0;
+    var sumPaid = 0;
+    var sumBalance = 0;
+    var sumEmi = 0;
+    var mismatchCount = 0;
+
+    var rows = rawData
+      .map(function (loan) {
+        var total = Number(loan.totalEmis) || 0;
+        var paid = Number(loan.paidEmis) || 0;
+        var hasBaselineBalance =
+          typeof loan.balanceEmis === "number" && isFinite(loan.balanceEmis);
+        var balance = hasBaselineBalance ? loan.balanceEmis : Math.max(total - paid, 0);
+        var balanceMismatch = hasBaselineBalance && balance !== total - paid;
+        if (balanceMismatch) mismatchCount += 1;
+        var loanAmount = Number(loan.loanAmount) || 0;
+        var emi = Number(loan.emiAmount) || 0;
+        sumLoanAmount += loanAmount;
+        sumTotal += total;
+        sumPaid += paid;
+        sumBalance += balance;
+        sumEmi += emi;
+
+        return (
+          "<tr>" +
+          '<td class="sheet-sno">' + escapeHtml(loan.sno) + "</td>" +
+          '<td class="sheet-text">' + escapeHtml(loan.bank) + "</td>" +
+          '<td class="sheet-text">' + escapeHtml(loan.loanName) + "</td>" +
+          '<td class="num">' + escapeHtml(formatINR(loanAmount)) + "</td>" +
+          '<td class="num">' + escapeHtml(numberText(total)) + "</td>" +
+          '<td class="num">' + escapeHtml(numberText(paid)) + "</td>" +
+          '<td class="num' + (balanceMismatch ? " is-mismatch" : "") + '"' +
+          (balanceMismatch ? ' title="EMI Balance does not equal Total EMI Tenure − EMI Paid"' : "") +
+          ">" + escapeHtml(numberText(balance)) + "</td>" +
+          '<td class="num">' + escapeHtml(formatINR(emi)) + "</td>" +
+          '<td class="sheet-text sheet-remarks">' + escapeHtml(loan.remarks || "") + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+
+    table.innerHTML =
+      '<caption class="sr-only">Company loan spreadsheet: ' +
+      rawData.length +
+      " baseline loan records from the " +
+      escapeHtml(sheetName) +
+      " sheet (" +
+      escapeHtml(BASELINE.label) +
+      ")</caption>" +
+      "<colgroup>" +
+      '<col class="col-sno" /><col class="col-bank" /><col class="col-asset" />' +
+      '<col class="col-amount" /><col class="col-tenure" /><col class="col-paid" />' +
+      '<col class="col-balance" /><col class="col-emi" /><col class="col-remarks" />' +
+      "</colgroup>" +
+      "<thead><tr>" +
+      '<th scope="col" class="sheet-sno">S.No</th>' +
+      '<th scope="col">Financer</th>' +
+      '<th scope="col">Name Of Asset</th>' +
+      '<th scope="col" class="num">Loan Amount</th>' +
+      '<th scope="col" class="num">Total EMI Tenure</th>' +
+      '<th scope="col" class="num">EMI Paid</th>' +
+      '<th scope="col" class="num">EMI Balance</th>' +
+      '<th scope="col" class="num">EMI Amount</th>' +
+      '<th scope="col">Remarks</th>' +
+      "</tr></thead>" +
+      "<tbody>" + rows + "</tbody>" +
+      "<tfoot><tr>" +
+      '<td class="sheet-sno">TOTAL</td>' +
+      "<td></td><td></td>" +
+      '<td class="num">' + escapeHtml(formatINR(sumLoanAmount)) + "</td>" +
+      '<td class="num">' + escapeHtml(numberText(sumTotal)) + "</td>" +
+      '<td class="num">' + escapeHtml(numberText(sumPaid)) + "</td>" +
+      '<td class="num">' + escapeHtml(numberText(sumBalance)) + "</td>" +
+      '<td class="num">' + escapeHtml(formatINR(sumEmi)) + "</td>" +
+      "<td></td>" +
+      "</tr></tfoot>";
+
+    var sub = $("sheet-sub");
+    if (sub) {
+      sub.innerHTML =
+        "Source sheet <strong>" +
+        escapeHtml(sheetName) +
+        "</strong> · baseline <strong>" +
+        escapeHtml(BASELINE.label) +
+        "</strong> — swipe the table sideways to see every column.";
+    }
+
+    var count = rawData.length;
+    if ($("sheet-count")) $("sheet-count").textContent = count + (count === 1 ? " loan" : " loans");
+    if ($("sheet-note")) {
+      var noteText =
+        "Baseline values from " +
+        BASELINE.label +
+        ". The TOTAL row matches the sheet: Loan Amount, Total EMI Tenure, EMI Paid, EMI Balance and the sum of the monthly EMI Amount column (" +
+        formatINR(sumEmi) +
+        "). Home and Total project the live paid and remaining figures from this same baseline; they are not bank-verified payments.";
+      if (mismatchCount > 0) {
+        noteText =
+          mismatchCount +
+          (mismatchCount === 1 ? " row is" : " rows are") +
+          " flagged because EMI Balance does not equal Total EMI Tenure − EMI Paid (original values kept). " +
+          noteText;
+      }
+      $("sheet-note").textContent = noteText;
+    }
   }
 
   /* ---------- Data checks ---------- */
@@ -329,7 +532,7 @@
   function render() {
     var rawData = Array.isArray(window.LOANS_DATA) ? window.LOANS_DATA : [];
     var today = todayInIST();
-    var resolvedLoans = withResolvedNextDates(rawData, today);
+    var resolvedLoans = withLivePosition(rawData, today);
     var portfolio = E.buildPortfolio(resolvedLoans, today);
     today = E.parseISODate(portfolio.asOf);
     var totals = portfolio.totals;
@@ -358,7 +561,7 @@
       otherSection.hidden = true;
       otherList.innerHTML = "";
       otherCount.textContent = "";
-      renderHomeEmpty(rawData.length);
+      renderHomeEmpty(rawData.length, portfolio.completed.length);
     } else {
       emptyEl.hidden = true;
       emptyEl.innerHTML = "";
@@ -400,6 +603,23 @@
 
     /* Data checks */
     var issues = [];
+
+    /* Workbook baseline check: EMI Balance must equal Total − Paid. Report, never alter. */
+    E.baselineDiscrepancies(rawData).forEach(function (item) {
+      var label = item.bank || "Lender";
+      if (item.loanName) label += " — " + item.loanName;
+      issues.push({
+        severity: "warning",
+        label: label,
+        msg:
+          "Baseline EMI Balance (" +
+          item.balanceEmis +
+          ") does not equal Total EMI Tenure − EMI Paid (" +
+          item.expectedBalance +
+          "). The original baseline values are kept unchanged; live figures use Total − Paid."
+      });
+    });
+
     portfolio.loans.forEach(function (loan) {
       var label = loanLabel(loan);
       loan.errors.forEach(function (msg) {
@@ -411,29 +631,21 @@
     });
     renderIssues(issues);
 
-    /* Footer notes */
-    var notes = [];
-    if (totals.completedLoans > 0) {
-      notes.push(totals.completedLoans === 1 ? "1 fully paid loan counted in Total" : totals.completedLoans + " fully paid loans counted in Total");
-    }
-    if (totals.invalidLoans > 0) {
-      notes.push(totals.invalidLoans === 1 ? "1 loan needs data fixes" : totals.invalidLoans + " loans need data fixes");
-    }
-    var extra = $("footer-extra");
-    if (notes.length) {
-      extra.textContent = notes.join(" · ");
-      extra.hidden = false;
-    } else {
-      extra.hidden = true;
-      extra.textContent = "";
-    }
+    /* In-app spreadsheet viewer (About → View Loan Data) */
+    renderSpreadsheet();
+
+    /* About page metadata */
+    var aboutBaseline = $("about-baseline");
+    if (aboutBaseline) aboutBaseline.textContent = BASELINE.label;
+    var aboutSourceFile = $("about-source-file");
+    if (aboutSourceFile) aboutSourceFile.textContent = BASELINE.sourceFile || "Spreadsheet/Company_Loan_EMI_Data.xlsx";
   }
 
-  /* ---------- Bottom navigation (exactly two tabs: Home, Total) ---------- */
+  /* ---------- Bottom navigation (exactly three tabs: Home, Total, About) ---------- */
 
   var navInner = document.querySelector(".bottom-nav__inner");
   var navItems = Array.prototype.slice.call(document.querySelectorAll(".nav-item"));
-  var views = { home: $("view-home"), total: $("view-total") };
+  var views = { home: $("view-home"), total: $("view-total"), about: $("view-about") };
 
   function setTab(tab) {
     if (!views[tab]) tab = "home";
@@ -448,14 +660,23 @@
     Object.keys(views).forEach(function (name) {
       views[name].hidden = name !== tab;
     });
-    var note = $("footer-note");
-    if (note) {
-      note.textContent =
-        tab === "total"
-          ? "Summary covers every valid loan — active and fully paid."
-          : "Nearest due EMIs featured first, then all other upcoming EMIs by date.";
-    }
+    if (tab === "about") showAboutPage();
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }
+
+  var viewDataBtn = $("btn-view-data");
+  if (viewDataBtn) {
+    viewDataBtn.addEventListener("click", function () {
+      showSheetPage();
+    });
+  }
+
+  var backAboutBtn = $("btn-back-about");
+  if (backAboutBtn) {
+    backAboutBtn.addEventListener("click", function () {
+      showAboutPage();
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    });
   }
 
   navItems.forEach(function (btn) {
@@ -484,4 +705,6 @@
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) refreshIfDayChanged();
   });
+  window.addEventListener("focus", refreshIfDayChanged);
+  window.addEventListener("pageshow", refreshIfDayChanged);
 })();

@@ -115,6 +115,7 @@
         </article>
 
         <div class="overview-strip" id="overview-strip"></div>
+        <p class="total-note" id="total-note"></p>
 
         <div class="section-head">
           <h3>Loan breakdown</h3>
@@ -126,11 +127,96 @@
       <div id="total-empty" class="empty-state" hidden></div>
     </section>
 
+    <!-- ============ ABOUT ============ -->
+    <section id="view-about" class="view" role="tabpanel" aria-labelledby="tab-about" tabindex="-1" hidden>
+      <div id="about-page">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">About</p>
+            <h2>Company Loan EMI Tracker</h2>
+          </div>
+        </div>
+
+        <div class="about-stack">
+          <article class="about-card about-card--hero">
+            <div class="about-top">
+              <span class="about-tag">Purpose</span>
+              <span class="about-mark" aria-hidden="true">₹</span>
+            </div>
+            <p class="about-purpose">Tracking and managing company loan EMI payments, upcoming dues, and overall loan summaries.</p>
+          </article>
+
+          <dl class="about-facts">
+            <div class="about-fact">
+              <dt>Data Source</dt>
+              <dd>Company loan spreadsheet</dd>
+            </div>
+            <div class="about-fact">
+              <dt>Source File</dt>
+              <dd id="about-source-file">Company_Loan_EMI_Data.xlsx</dd>
+            </div>
+            <div class="about-fact">
+              <dt>Baseline</dt>
+              <dd id="about-baseline">19 December 2026</dd>
+            </div>
+            <div class="about-fact">
+              <dt>Date System</dt>
+              <dd>Indian Standard Time (IST)</dd>
+            </div>
+            <div class="about-fact">
+              <dt>Payment Status</dt>
+              <dd>Date-based projection (not bank-verified)</dd>
+            </div>
+          </dl>
+
+          <article class="about-card about-card--dev">
+            <span class="about-tag">Developer Information</span>
+            <p class="about-dev">Design and Build by <strong>Yeluri Srivastav Sai</strong></p>
+          </article>
+
+          <button class="about-action" id="btn-view-data" type="button">
+            <span class="about-action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 9.5h17M9.5 9.5v10M15 9.5v10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            </span>
+            <span class="about-action-text">
+              <strong>View Loan Data</strong>
+              <small>Open the loan spreadsheet inside the app</small>
+            </span>
+            <svg class="about-action-chevron" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M7.5 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="sheet-page" hidden>
+        <div class="sheet-bar">
+          <button class="sheet-back" id="btn-back-about" type="button">
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Back to About</span>
+          </button>
+          <span class="sheet-count" id="sheet-count"></span>
+        </div>
+
+        <div class="view-head sheet-head">
+          <div>
+            <p class="eyebrow">Spreadsheet</p>
+            <h2>Loan Data</h2>
+          </div>
+        </div>
+
+        <p class="sheet-sub" id="sheet-sub">Source sheet <strong>EMI FINAL</strong> — swipe the table sideways to see every column.</p>
+
+        <div class="sheet-scroll" id="sheet-scroll" tabindex="0" role="region" aria-label="Loan spreadsheet table — scroll sideways to see all columns">
+          <table class="sheet-table" id="sheet-table" aria-label="Company loan spreadsheet"></table>
+        </div>
+
+        <p class="sheet-note" id="sheet-note"></p>
+      </div>
+    </section>
+
     <section id="issues" class="issues" hidden aria-label="Data checks"></section>
 
     <footer class="footer">
-      <p id="footer-note">Nearest due EMIs featured first, then all other upcoming EMIs by date.</p>
-      <p id="footer-extra" class="footer-extra" hidden></p>
+      <p>Developed by Yeluri Srivastav Sai</p>
     </footer>
   </div>
 
@@ -145,6 +231,10 @@
       <button class="nav-item" id="tab-total" type="button" role="tab" aria-selected="false" aria-controls="view-total" data-tab="total" tabindex="-1">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-9M3 20h18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <span>Total</span>
+      </button>
+      <button class="nav-item nav-item--about" id="tab-about" type="button" role="tab" aria-selected="false" aria-controls="view-about" data-tab="about" tabindex="-1">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.15" fill="currentColor"/></svg>
+        <span>About</span>
       </button>
     </div>
   </nav>

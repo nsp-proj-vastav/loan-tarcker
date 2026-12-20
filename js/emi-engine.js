@@ -121,6 +121,117 @@
     return toISODate(candidate);
   }
 
+  /**
+   * Number of recurring EMI dates that have strictly passed between the
+   * baseline date and today. The baseline date itself is already reflected in
+   * the workbook, and a due date counts only after it has passed — so a loan
+   * due on the 20th is still at its baseline paid count on the 20th and moves
+   * forward on the 21st. Each calendar month is visited exactly once and the
+   * due day is clamped to the month's last day (31 → 28/29 Feb, 30 Apr…).
+   */
+  function countDueDatesPassed(anchorDay, baselineISO, todayISO) {
+    var day = parseCount(anchorDay);
+    if (day === null || day < 1 || day > 31) return 0;
+
+    var baseline = parseISODate(baselineISO);
+    var today = parseISODate(todayISO);
+    if (!baseline || !today) return 0;
+    if (today.getTime() <= baseline.getTime()) return 0;
+
+    var count = 0;
+    var year = baseline.getFullYear();
+    var month = baseline.getMonth();
+    var endYear = today.getFullYear();
+    var endMonth = today.getMonth();
+
+    while (year < endYear || (year === endYear && month <= endMonth)) {
+      var due = new Date(year, month, Math.min(day, daysInMonth(year, month)));
+      if (due.getTime() > baseline.getTime() && due.getTime() < today.getTime()) {
+        count += 1;
+      }
+      month += 1;
+      if (month > 11) {
+        month = 0;
+        year += 1;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Projects a loan from its immutable 19 Dec 2026 baseline to today.
+   * The returned copy carries the effective paid count for the engine plus the
+   * untouched baseline values, so callers can always show where the projection
+   * started. The source object is never mutated.
+   */
+  function applyEmiProgression(raw, baselineISO, todayISO) {
+    var src = raw && typeof raw === "object" ? raw : {};
+    var copy = {};
+    Object.keys(src).forEach(function (key) {
+      copy[key] = src[key];
+    });
+
+    var total = parseCount(src.totalEmis);
+    var paid = parseCount(src.paidEmis);
+    var balance = parseCount(src.balanceEmis);
+    var day = parseCount(src.emiDay);
+
+    copy.baselineDate = baselineISO;
+    if (paid !== null) copy.baselinePaidEmis = paid;
+    if (balance !== null) copy.baselineBalanceEmis = balance;
+
+    if (total === null || paid === null || day === null || day < 1 || day > 31) {
+      copy.projectedEmis = 0;
+      return copy;
+    }
+
+    /* Keep genuinely invalid source data visible to the engine's validation. */
+    if (paid > total) {
+      copy.projectedEmis = 0;
+      return copy;
+    }
+
+    var elapsed = countDueDatesPassed(day, baselineISO, todayISO);
+    var remainingAtBaseline = Math.max(total - paid, 0);
+    var applied = Math.min(elapsed, remainingAtBaseline);
+
+    copy.projectedEmis = applied;
+    copy.paidEmis = Math.min(total, paid + applied);
+    return copy;
+  }
+
+  /**
+   * Flags workbook rows where EMI Balance does not equal
+   * Total EMI Tenure − EMI Paid. The values are reported, never corrected.
+   */
+  function baselineDiscrepancies(rawLoans) {
+    var list = Array.isArray(rawLoans) ? rawLoans : [];
+    var out = [];
+
+    list.forEach(function (raw, index) {
+      if (!raw || typeof raw !== "object") return;
+      var total = parseCount(raw.totalEmis);
+      var paid = parseCount(raw.paidEmis);
+      var balance = parseCount(raw.balanceEmis);
+      if (total === null || paid === null || balance === null) return;
+
+      var expected = total - paid;
+      if (balance !== expected) {
+        out.push({
+          id: cleanText(firstDefined(raw.id, "loan-" + (index + 1))),
+          bank: cleanText(raw.bank),
+          loanName: cleanText(raw.loanName),
+          totalEmis: total,
+          paidEmis: paid,
+          balanceEmis: balance,
+          expectedBalance: expected
+        });
+      }
+    });
+
+    return out;
+  }
+
   function normalizeLoan(raw, index, todayStart) {
     var src = raw && typeof raw === "object" ? raw : {};
     var errors = [];
@@ -388,6 +499,9 @@
     dayDiff: dayDiff,
     parseAmount: parseAmount,
     nextOccurrenceISO: nextOccurrenceISO,
+    countDueDatesPassed: countDueDatesPassed,
+    applyEmiProgression: applyEmiProgression,
+    baselineDiscrepancies: baselineDiscrepancies,
     compareLoans: compareLoans,
     buildPortfolio: buildPortfolio
   };

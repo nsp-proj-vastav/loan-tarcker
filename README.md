@@ -1,109 +1,157 @@
-# Loan EMI Tracker
+# Company Loan EMI Tracker
 
-Company Loan EMI Tracker — HTML, CSS and vanilla JavaScript. No backend, no external libraries. Open `index.html` directly in a browser, or serve the folder locally. The interface is built for mobile only (360–430 px, single column).
+Mobile-first offline web app (HTML, CSS, vanilla JavaScript) that tracks company loan EMIs against a fixed **19 December 2026** spreadsheet baseline and automatically projects the live paid / remaining position forward using the device's live **IST (Asia/Kolkata)** calendar date. No backend, no external libraries, no network calls, no file picker.
+
+Open `index.html` directly in a browser (for example double-clicking it), or serve the folder locally. Designed for mobile widths 360–430 px in a single column.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | Home + Total screens and the fixed two-tab bottom navigation |
+| `index.html` | Home, Total, About + spreadsheet viewer, fixed three-tab bottom navigation, developer credit footer |
 | `css/styles.css` | Mobile-first dark navy dashboard theme (360 px+) |
-| `js/emi-engine.js` | Pure logic: remaining EMI schedule, totals, sorting, validation, next-occurrence helper (browser + Node) |
-| `js/loans-data.js` | **Loan datasheet** — 29 loans from `LOAN STATEMENT FINAL (1).xlsx` |
-| `js/app.js` | Live IST date, dynamic next due dates, featured group, rendering, tab switching, formatting |
-| `tests/engine.test.mjs` | Engine tests: dates, month-ends, sorting, validation, Total summary, next-occurrence helper |
-| `tests/dataset.test.mjs` | Verifies every one of the 29 records, due-day groups, totals and featured-group rollover |
+| `js/emi-engine.js` | Pure logic: baseline-to-date EMI progression, remaining schedule, totals, sorting, validation, date helpers (browser + Node) |
+| `js/loans-data.js` | Bundled baseline datasheet generated 1:1 from `Spreadsheet/Company_Loan_EMI_Data.xlsx` (29 loans, frozen) |
+| `js/app.js` | Live IST date, projection wiring, featured group, Total breakdown, About / spreadsheet viewer, formatting |
+| `Spreadsheet/Company_Loan_EMI_Data.xlsx` | Authoritative company loan workbook (sheet `EMI FINAL `, dated 19 Dec 2026) |
+| `README.md` | This document |
 
-## Data source
+## Offline data design
 
-`js/loans-data.js` is populated from **`LOAN STATEMENT FINAL (1).xlsx`**:
+Browsers cannot reliably read a local `.xlsx` file from a static `file://` app without a server, CORS, or a file picker, and an offline app must not ask for a file on every launch. Therefore:
 
-- Master sheet **`EMI FINAL `** (S.No 1–29): Financer, Name Of Asset, Loan Amount, Total EMI Tenure, EMI Paid, EMI Balance, EMI Amount, Remarks (due day).
-- Reconciled with **`EMI Reminders`**: the same 29 EMIs grouped by due day with identical amounts and due days.
-- **29 separate loans** — repeated names are kept as separate records and numbered `(2)`, `(3)`, `(4)`… (e.g. `Tata Motors TM (5)`, `Mahindra JCB (4)`, `Yes Bank Asset (2)`).
-- Loan names follow the approved company naming list; lenders keep the workbook names. No Yes Bank loan is labelled JCB.
-- EMI amounts, total tenure, paid counts and due days are exactly as in the workbook. Loan Amount / hidden POS are principal figures and are never mixed into EMI totals.
+- The authoritative workbook is kept in `Spreadsheet/Company_Loan_EMI_Data.xlsx`.
+- Its values are compiled 1:1 into `js/loans-data.js` (`window.LOANS_DATA` and `window.LOANS_BASELINE`), so the app has all data bundled and works fully offline with zero network requests.
+- The workbook is **not** parsed at runtime and there is no upload / file-picker step.
+- `LOANS_DATA`, every loan record and `LOANS_BASELINE` are frozen. Baseline `paidEmis` / `balanceEmis` are never edited for later dates; projection only reads them and returns copies.
 
-### Snapshot of the workbook (dynamic in the app)
+## Baseline and live projection
+
+The spreadsheet is the permanent baseline dated **19 December 2026**:
+
+- **29 separate loans** (S.No 1–29). Legitimate duplicates stay separate and are never merged.
+- **Bank** comes from the `Financer` column; **loan name** comes from `Name Of Asset`. They are kept separate and use the workbook spelling.
+- Each record stores `sno`, `id`, `bank`, `loanName`, `loanAmount`, `emiAmount`, `totalEmis`, `paidEmis`, `balanceEmis`, `emiDay`, `remarks` and `frequency`.
+- `balanceEmis` is the workbook's EMI Balance at the baseline. Rows where `balanceEmis !== totalEmis − paidEmis` are flagged as warnings and shown highlighted in the spreadsheet viewer; values are reported, never silently corrected. (All 29 current rows reconcile.)
+- Loan Amount is principal reference only and never enters EMI totals.
+
+### Date-based projection rules
+
+Every render starts from the frozen baseline and projects to today's IST date:
+
+1. For each loan, count its recurring due dates (`emiDay`, from `Remarks`) that fall **strictly after** 19 Dec 2026 and **strictly before** today's IST date. The baseline date itself is already reflected in the workbook and is not counted again.
+2. A due date counts only **after** its scheduled day has passed: on the due day itself the loan is still at the previous count and moves forward the next day. Example: a “20th of every month” loan is at baseline on 19 Dec and 20 Dec 2026; it advances by 1 on 21 Dec 2026.
+3. Calendar months are stepped one by one, so month lengths, month-end clamping (31st → 28/29 Feb, 30 Apr, etc.), leap years and December→January rollover are exact. There is no 30-day approximation and an installment can only be counted once per calendar month.
+4. Effective paid count = `min(totalEmis, paidEmis + countedDueDates)`; remaining count = `totalEmis − effectivePaid`. A loan becomes fully paid / “Paid off” when remaining reaches 0 and automatically drops out of the active list.
+5. All Home, Total, breakdown and overview figures are derived from the same projected portfolio, so they always agree (paid + remaining = total count and total amount).
+6. The page recomputes on load, every minute, and when the app returns to the foreground (`visibilitychange`, `focus`, `pageshow`).
+
+**Payment-status limitation:** this is a **date-based projection** from the workbook baseline, **not** verified bank payments. The app shows this note on Total, in About, and in the spreadsheet viewer.
+
+### Baseline snapshot and projected examples
+
+Baseline (19 and 20 Dec 2026):
 
 | Metric | EMIs | Amount |
 | --- | --- | --- |
 | Total scheduled | 1,145 | ₹11,34,87,106 |
 | Paid | 421 | ₹3,74,32,019 |
 | Remaining | 724 | ₹7,60,55,087 |
-| Active loans | 29 | Monthly outflow ₹30,97,571 |
+| Active loans | 29 | Monthly EMI total ₹30,97,571 |
+| Loan Amount total (sheet E31) | — | ₹9,22,75,132 |
 
-## Next EMI dates (live IST)
+Projected examples (verified against the engine):
 
-The workbook gives only the recurring due day (e.g. *"2nd of every month"*), so dates are **not stored** in `loans-data.js`.
-
-On every render the app reads today's calendar date in **Asia/Kolkata (IST)** and resolves the next upcoming occurrence of each loan's `emiDay` (today included if it is the due day). `EmiEngine.buildPortfolio` then builds the remaining schedule from that date. The page checks every minute and on returning to the tab, so when the IST calendar day changes, next due dates — and the Home featured group — update automatically.
-
-Example on 19 Dec 2026: loans due on the 20th are next due **20 Dec 2026** (3 featured EMIs), the 1st–6th due dates fall on **1–6 Jan 2027**, and the 15th falls on **15 Jan 2027**.
+| IST date | Paid EMIs | Remaining EMIs | Paid amount | Remaining amount | Active / Paid off |
+| --- | --- | --- | --- | --- | --- |
+| 19–20 Dec 2026 | 421 | 724 | ₹3,74,32,019 | ₹7,60,55,087 | 29 / 0 |
+| 21 Dec 2026 | 424 | 721 | ₹3,78,31,072 | ₹7,56,56,034 | 29 / 0 |
+| 2 Jan 2027 | 426 | 719 | ₹3,80,31,157 | ₹7,54,55,949 | 29 / 0 |
+| 3 Jan 2027 | 435 | 710 | ₹3,88,89,835 | ₹7,45,97,271 | 29 / 0 |
+| 2 Mar 2027 | 484 | 661 | ₹4,42,26,299 | ₹6,92,60,807 | 28 / 1 |
+| 29 Feb 2028 (leap day) | 812 | 333 | ₹7,95,01,968 | ₹3,39,85,138 | 21 / 8 |
+| 1 Jan 2032 | 1,145 | 0 | ₹11,34,87,106 | ₹0 | 0 / 29 |
 
 ## Screens
 
 **Home**
-- **Immediate upcoming** — every loan whose next due date equals the nearest upcoming date is shown as a large featured card. Cards show the EMI amount (largest text), lender, loan name, EMI due date and a simple due-in indicator. Same-date EMIs are ordered higher amount first.
-- **Other upcoming EMIs** — all remaining active loans as short, compact cards in ascending due-date order. Each compact card shows only EMI amount, lender, loan name, due date and due-in indicator (no outstanding totals, counts or extra statistics).
-- When the nearest date has only one loan, that one card is featured; when several share the date, all of them are featured.
+- **Immediate upcoming** — every active loan whose next due date equals the nearest upcoming date is shown as a large featured card (EMI amount, lender, loan name, due date, due-in indicator). Same-date EMIs are ordered higher amount first.
+- **Other upcoming EMIs** — remaining active loans as compact cards in ascending due-date order (EMI amount, lender, loan name, due date, due-in indicator).
+- When every loan is fully paid, Home shows an “All EMIs are fully paid” state instead of cards.
 
 **Total**
-- Total EMIs (paid + remaining), with the total scheduled EMI amount
-- Paid EMIs and amount already paid
-- Remaining EMIs and remaining amount
-- Paid-versus-remaining progress bar (by amount)
-- Number of active loans, fully paid count (when present), next EMI due date
-- Per-loan breakdown: lender, loan name, paid count, remaining count, remaining amount, status
+- Total EMIs and total scheduled EMI amount; paid EMIs and amount; remaining EMIs and amount
+- Payment progress bar, active loan count, fully-paid count when any, next EMI due date
+- The projection disclaimer: “Date-based projection from the 19 December 2026 baseline · not bank-verified”
+- **Loan breakdown** — 29 cards, each showing bank (Financer), loan name (Name Of Asset), recurring due line **“EMI Due: Every 20th of the month”** (from Remarks), paid / total, remaining EMIs and remaining amount, plus an Active or Paid off tag
+- Paid amount = effective paid count × EMI amount; remaining = remaining count × EMI amount; total = paid + remaining
 
-Totals are calculated from actual EMIs: paid = `paidEmis × emiAmount`, remaining = sum of the actual remaining schedule, total = paid + remaining. Fully paid loans are included in Total; invalid loans are excluded and reported in Data checks.
+**About**
+- Application name, purpose, data source, source file (`Spreadsheet/Company_Loan_EMI_Data.xlsx`), baseline (19 December 2026), date system (IST), payment status (date-based projection, not bank-verified)
+- Developer information: *Design and Build by Yeluri Srivastav Sai*
+- **View Loan Data** button opens the in-app spreadsheet viewer
+
+**Spreadsheet viewer** (About → View Loan Data)
+- Table of all 29 loans from `EMI FINAL`: S.No, Financer, Name Of Asset, Loan Amount, Total EMI Tenure, EMI Paid, EMI Balance, EMI Amount, Remarks
+- Shows the **original baseline values** (with a note explaining this and the TOTAL row matching the workbook); Home and Total show the live projected position from the same baseline
+- Rows where EMI Balance does not equal Total − Paid would be highlighted
+- Table scrolls inside its own box (horizontally and vertically) with sticky header row, sticky S.No column and sticky TOTAL row
+- Back to About returns without reloading; tapping the About tab also returns to About
+
+## Date handling (IST)
+
+- `todayInIST()` reads the calendar date in `Asia/Kolkata` via `Intl.DateTimeFormat` (no UTC date shift).
+- A UTC-offset fallback guarantees IST date parts even if `Intl` time zone data is unavailable.
+- The header chip shows the live IST date (`Today · 20 Dec`, full date in `title` / `aria-label`).
+
+## Bottom navigation
+
+Exactly three tabs in a fixed 40% / 40% / 20% split: **Home 40%**, **Total 40%**, **About 20%**. Fixed at the bottom, respects safe-area insets, dark glass styling with a sliding active pill. No extra tabs or menus.
+
+## Footer
+
+Every page (Home, Total, About, spreadsheet viewer) ends with the same subtle credit:
+
+`Developed by Yeluri Srivastav Sai`
 
 ## Mobile UI
 
-- Single-row header with a compact `Today · 19 Dec` chip (full date kept in `title` / `aria-label`).
-- Fixed dark-glass bottom nav with **exactly two tabs** (Home, Total) and a sliding active pill; respects safe-area insets on all sides.
-- Content bottom padding keeps the last card and footer clear of the nav at every width.
+- Single-row header with compact `Today · 20 Dec` chip.
 - Featured and compact EMI amounts auto-scale for long values (`is-long`, `is-xlong`) so nothing clips at 360 px.
-- Verified at 360, 375, 390, 412 and 430 px: no horizontal scrolling, no clipped values.
+- No horizontal scrolling across the app; only the spreadsheet table scrolls inside its own container.
+- Verified at 360, 375, 390, 412 and 430 px.
 
-## Updating the datasheet
+## Workbook notes
 
-Edit only `js/loans-data.js`. Each loan is an object:
+- `EMI FINAL ` (source of truth) spells the two Yes Bank 2nd-of-month assets **Assett Loan**; `EMI Reminders` says “JCB”. The app follows `EMI FINAL`; no Yes Bank loan is labelled JCB.
+- `EMI FINAL ` uses **INDUS BANK** while `EMI Reminders` says “Indus Bank”. Exact `EMI FINAL ` casing is used.
+- Sheet name includes the trailing space (`"EMI FINAL "`).
+
+## Maintaining the baseline
+
+The baseline is fixed — to keep the app's figures consistent, do not edit `paidEmis` or `balanceEmis` in `js/loans-data.js` for passing months, and do not edit the workbook's historical columns. If a new company workbook is issued:
+
+1. Replace `Spreadsheet/Company_Loan_EMI_Data.xlsx` with the new workbook.
+2. Regenerate `js/loans-data.js` from the new workbook's `EMI FINAL ` rows 2–30, copying each row 1:1 and updating `LOANS_BASELINE` (`date`, `label`, `sha256`, `recordCount`). Keep `LOANS_DATA`, each record and `LOANS_BASELINE` frozen.
+3. Ensure every record has `emiDay` parsed from `Remarks`, `balanceEmis` from the workbook, and `frequency: "monthly"`.
+
+Record shape:
 
 ```js
 {
-  id: "hdfc-business",             // optional unique id
-  bank: "HDFC Bank",               // lender
-  loanName: "HDFC Business",       // loan name
-  emiAmount: 216703,               // EMI amount in rupees
+  sno: 22,                         // S.No in EMI FINAL
+  id: "hdfc-business",             // internal unique id
+  bank: "HDFC Bank",               // Financer
+  loanName: "Business Loan",       // Name Of Asset (exact)
+  loanAmount: 3500000,             // Loan Amount (reference only)
+  emiAmount: 216703,               // EMI Amount
   totalEmis: 18,                   // Total EMI Tenure
-  paidEmis: 7,                     // EMI Paid
-  emiDay: 6,                       // recurring due day (1–31)
-  frequency: "monthly",
-  // nextEmiDate: "2027-01-06"     // optional explicit override; otherwise derived from emiDay + IST today
-  // firstEmiDate: "2025-07-06",   // alternative anchor
-  // remainingSchedule: ["2027-01-06", { date: "2027-02-06", amount: 216703 }]
+  paidEmis: 7,                     // EMI Paid at the baseline (frozen)
+  balanceEmis: 11,                 // EMI Balance at the baseline (frozen)
+  emiDay: 6,                       // recurring due day parsed from Remarks (1–31)
+  remarks: "6th of every month",   // Remarks column
+  frequency: "monthly"
 }
 ```
 
-Schedule resolution order:
-
-1. `remainingSchedule` — actual remaining dates/amounts are used as-is.
-2. `nextEmiDate` — explicit first remaining date, then monthly using `emiDay`.
-3. `firstEmiDate` — monthly from `paidEmis` months after the first EMI using `emiDay`.
-4. For loans with only `emiDay` (the current dataset), `js/app.js` sets `nextEmiDate` to the next IST occurrence before the engine runs.
-
-## Rules implemented
-
-- Each loan is calculated independently; identical rows are never merged.
-- The featured group is every active loan tied on the earliest `nextDueDate` — never chosen by EMI amount.
-- Other cards are sorted by next due date ascending; same date → higher EMI first.
-- Month-end due days clamp correctly (31st → 28/29 Feb, 30 Apr, back to 31 May).
-- Missing or contradictory data is never invented; it appears in the **Data checks** panel.
-- Outstanding principal / Loan Amount / POS never leak into EMI totals.
-
-## Tests
-
-```powershell
-node --test tests/engine.test.mjs tests/dataset.test.mjs
-```
+The engine still supports optional explicit `nextEmiDate`, `firstEmiDate` or `remainingSchedule` overrides for non-workbook data; loans carrying only `emiDay` use the automatic baseline projection.
