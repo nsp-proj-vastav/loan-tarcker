@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#060a18" />
+  <meta name="color-scheme" content="dark" />
+  <title>Loan EMI Tracker</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">₹</div>
+        <div class="brand-text">
+          <h1 class="brand-title">Loan EMI Tracker</h1>
+          <p class="brand-sub">Company loan obligations</p>
+        </div>
+      </div>
+      <div class="today-chip" id="today-chip" aria-live="polite"></div>
+    </header>
+
+    <!-- ============ HOME ============ -->
+    <section id="view-home" class="view" role="tabpanel" aria-labelledby="tab-home" tabindex="-1">
+      <div class="view-head">
+        <div>
+          <p class="eyebrow">Home</p>
+          <h2>Upcoming EMIs</h2>
+        </div>
+        <span class="list-count" id="list-count"></span>
+      </div>
+
+      <div id="featured-section" hidden>
+        <div class="section-head section-head--featured">
+          <h3>Immediate upcoming</h3>
+          <span class="list-count" id="featured-count"></span>
+        </div>
+        <div id="featured-slot" class="featured-list"></div>
+      </div>
+
+      <div id="other-section" hidden>
+        <div class="section-head">
+          <h3>Other upcoming EMIs</h3>
+          <span class="list-count" id="other-count"></span>
+        </div>
+        <div id="other-list" class="loan-list"></div>
+      </div>
+
+      <div id="empty-state" class="empty-state" hidden></div>
+    </section>
+
+    <!-- ============ TOTAL ============ -->
+    <section id="view-total" class="view" role="tabpanel" aria-labelledby="tab-total" tabindex="-1" hidden>
+      <div class="view-head">
+        <div>
+          <p class="eyebrow">Total</p>
+          <h2>Company Loan Summary</h2>
+        </div>
+      </div>
+
+      <div id="total-content" hidden>
+        <div class="summary-stack">
+          <article class="stat-card stat-card--total">
+            <div class="stat-top">
+              <span class="stat-label">Total EMIs</span>
+              <span class="stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3 12.2 9 4.5 9-4.5M3 16.7l9 4.5 9-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </div>
+            <div class="stat-count"><span id="total-emis-count">0</span><small>EMIs scheduled</small></div>
+            <div class="stat-amount" id="total-emis-amount">₹0</div>
+            <div class="stat-caption">Total scheduled EMI amount</div>
+          </article>
+
+          <div class="stat-pair">
+            <article class="stat-card stat-card--paid">
+              <div class="stat-top">
+                <span class="stat-label">Paid EMIs</span>
+                <span class="stat-icon stat-icon--paid" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16"><path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+              </div>
+              <div class="stat-count"><span id="paid-emis-count">0</span></div>
+              <div class="stat-amount" id="paid-emis-amount">₹0</div>
+              <div class="stat-caption">Already paid</div>
+            </article>
+
+            <article class="stat-card stat-card--remaining">
+              <div class="stat-top">
+                <span class="stat-label">Remaining EMIs</span>
+                <span class="stat-icon stat-icon--remaining" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+              </div>
+              <div class="stat-count"><span id="remaining-emis-count">0</span></div>
+              <div class="stat-amount" id="remaining-emis-amount">₹0</div>
+              <div class="stat-caption">Still to pay</div>
+            </article>
+          </div>
+        </div>
+
+        <article class="progress-card">
+          <div class="progress-head">
+            <span class="stat-label">Payment progress</span>
+            <span class="progress-pct" id="progress-pct">0% paid</span>
+          </div>
+          <div class="progress-track" id="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Share of scheduled EMI amount already paid">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+          <div class="progress-legend">
+            <div class="legend-item"><i class="legend-dot legend-dot--paid" aria-hidden="true"></i><span>Paid</span><strong id="legend-paid">₹0</strong></div>
+            <div class="legend-item legend-item--end"><i class="legend-dot legend-dot--remaining" aria-hidden="true"></i><span>Remaining</span><strong id="legend-remaining">₹0</strong></div>
+          </div>
+        </article>
+
+        <div class="overview-strip" id="overview-strip"></div>
+
+        <div class="section-head">
+          <h3>Loan breakdown</h3>
+          <span class="list-count" id="breakdown-count"></span>
+        </div>
+        <div id="breakdown-list" class="breakdown-list"></div>
+      </div>
+
+      <div id="total-empty" class="empty-state" hidden></div>
+    </section>
+
+    <section id="issues" class="issues" hidden aria-label="Data checks"></section>
+
+    <footer class="footer">
+      <p id="footer-note">Nearest due EMIs featured first, then all other upcoming EMIs by date.</p>
+      <p id="footer-extra" class="footer-extra" hidden></p>
+    </footer>
+  </div>
+
+  <!-- ============ BOTTOM NAVIGATION ============ -->
+  <nav class="bottom-nav" aria-label="Primary">
+    <div class="bottom-nav__inner" role="tablist" aria-label="Screens" aria-orientation="horizontal" data-active="home">
+      <span class="nav-thumb" aria-hidden="true"></span>
+      <button class="nav-item is-active" id="tab-home" type="button" role="tab" aria-selected="true" aria-controls="view-home" data-tab="home">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 10.6 12 3.8l8.5 6.8V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1v-9.4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        <span>Home</span>
+      </button>
+      <button class="nav-item" id="tab-total" type="button" role="tab" aria-selected="false" aria-controls="view-total" data-tab="total" tabindex="-1">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-9M3 20h18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Total</span>
+      </button>
+    </div>
+  </nav>
+
+  <script src="js/loans-data.js"></script>
+  <script src="js/emi-engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
